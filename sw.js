@@ -1,5 +1,5 @@
 // Keeps the app's own files for a weak signal. Budget data is never stored here.
-const C = 'our-budget-4', FILES = ['./', 'app.css', 'app.js', 'icon-180.png', 'icon-192.png', 'manifest.webmanifest'];
+const C = 'our-budget-5', FILES = ['./', 'app.css', 'app.js', 'icon-180.png', 'icon-192.png', 'manifest.webmanifest'];
 self.addEventListener('install', (e) => { e.waitUntil(caches.open(C).then((c) => c.addAll(FILES))); self.skipWaiting(); });
 self.addEventListener('activate', (e) => { e.waitUntil(caches.keys().then((k) => Promise.all(k.filter((x) => x.startsWith('our-budget-') && x !== C).map((x) => caches.delete(x))))); self.clients.claim(); });
 self.addEventListener('fetch', (e) => {

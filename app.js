@@ -40,10 +40,10 @@ let token = store.get('ob-token');
 let S = null, month = today().slice(0, 7), tab = 'home', query = '', loading = false, seq = 0;
 const app = document.getElementById('app'), sheet = document.getElementById('sheet'), toastEl = document.getElementById('toast');
 
-async function api(action, data = {}) {
+async function api(action, data = {}, url = API) {
   let res;
   try {
-    res = await fetch(API, {method: 'POST', headers: {'Content-Type': 'application/json', apikey: KEY}, body: JSON.stringify({p: {action, token, ...data}})});
+    res = await fetch(url, {method: 'POST', headers: {'Content-Type': 'application/json', apikey: KEY}, body: JSON.stringify({p: {action, token, ...data}})});
   } catch { throw new Error("Can't connect. Check your signal, then try again."); }
   if (!res.ok) throw new Error("The budget didn't load. Try again in a minute.");
   const out = await res.json();
@@ -132,18 +132,54 @@ const monthBar = () => h('div', {class: 'months'},
   h('button', {type: 'button', 'aria-label': 'Next month', disabled: month >= today().slice(0, 7), on: {click: () => { month = shift(month, 1); load(); }}}, svg(ICON.next)));
 const synced = () => S.synced_at ? 'Updated ' + new Date(S.synced_at).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : 'Waiting for the first update';
 
+const IMPORT = API.replace('budget_api', 'budget_import'), IMPORT_FROM = '2026-12-01';
+function parseCsv(text) {
+  const out = []; let row = [], cell = '', q = false;
+  text = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < text.length; i++) { const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { cell += '"'; i++; } else q = false; } else cell += c; }
+    else if (c === '"') q = true; else if (c === ',') { row.push(cell); cell = ''; }
+    else if (c === '\n' || c === '\r') { if (c === '\r' && text[i + 1] === '\n') i++; row.push(cell); cell = ''; if (row.some((x) => x !== '')) out.push(row); row = []; }
+    else cell += c; }
+  row.push(cell); if (row.some((x) => x !== '')) out.push(row);
+  return out;
+}
+function readCopilot(text) {
+  const [head, ...lines] = parseCsv(text), cols = (head || []).map((x) => x.trim().toLowerCase()), at = (n) => cols.indexOf(n);
+  if (at('date') < 0 || at('name') < 0 || at('amount') < 0 || at('type') < 0) throw new Error('That isn\'t a Copilot Money export. In Copilot, go to Settings, Account, Export your transactions.');
+  const get = (l, n) => at(n) < 0 ? '' : (l[at(n)] || '').trim();
+  const rows = lines.map((l) => {
+    let d = get(l, 'date'); const us = d.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})/); d = us ? `${us[3]}-${us[1].padStart(2, '0')}-${us[2].padStart(2, '0')}` : d.slice(0, 10);
+    const t = get(l, 'type').toLowerCase().replace(/[_-]/g, ' '), type = t === 'income' ? 'INCOME' : t.includes('transfer') ? 'INTERNAL_TRANSFER' : 'REGULAR';
+    return {date: d, name: get(l, 'name').slice(0, 200) || 'Unnamed', amount: Number(get(l, 'amount').replace(/[$,\s]/g, '')), type, category: get(l, 'category').slice(0, 100), account: get(l, 'account').slice(0, 100), pending: get(l, 'status').toLowerCase() === 'pending', excluded: get(l, 'excluded').toLowerCase() === 'true'};
+  });
+  if (rows.some((x) => !/^20\d\d-\d\d-\d\d$/.test(x.date) || !Number.isFinite(x.amount))) throw new Error('Some lines in that file couldn\'t be read, so nothing was added.');
+  // Money out must be positive. If this file is the other way round, turn it around.
+  const inc = rows.filter((x) => x.type === 'INCOME'), reg = rows.filter((x) => x.type === 'REGULAR');
+  const flip = reg.length && reg.filter((x) => x.amount < 0).length > reg.length / 2 && !inc.some((x) => x.amount < 0);
+  return rows.filter((x) => x.date >= IMPORT_FROM).map((x) => ({...x, amount: flip ? -x.amount : x.amount}));
+}
+function pickFile() {
+  const input = h('input', {type: 'file', accept: '.csv,text/csv,text/comma-separated-values,text/plain'});
+  input.addEventListener('change', async () => {
+    const f = input.files[0]; if (!f) return;
+    try {
+      const rows = readCopilot(await f.text()); if (!rows.length) throw new Error('That file has no purchases since December 1.');
+      const ds = rows.map((x) => x.date).sort(), spent = rows.filter((x) => x.type === 'REGULAR' && !x.excluded).reduce((a, x) => a + x.amount, 0), accts = [...new Set(rows.map((x) => x.account).filter(Boolean))];
+      const err = h('p', {class: 'err', role: 'alert', hidden: true}), go = h('button', {class: 'btn', type: 'button'}, `Add ${rows.length} transactions`);
+      go.addEventListener('click', async () => { go.disabled = true; err.hidden = true; try { const o = await api('import', {rows}, IMPORT); closeSheet(); await load(true); toast(`${o.added} transactions added`); } catch (e) { err.textContent = e.message; err.hidden = false; go.disabled = false; } });
+      openSheet('Add these to your budget?', `${dayName(ds[0])} to ${dayName(ds[ds.length - 1])}`, h('p', {}, `${usd(spent)} in purchases`), accts.length ? h('p', {}, 'From: ' + accts.join(', ')) : null, h('p', {class: 'soft'}, 'You\'ll both see these. Adding a newer file later replaces the same days, so nothing is counted twice.'), err, go);
+    } catch (e) { openSheet('That file didn\'t work', '', h('p', {}, e.message), h('button', {class: 'btn', type: 'button', on: {click: () => { closeSheet(); pickFile(); }}}, 'Choose another file')); }
+  });
+  input.click();
+}
 function setupCard() {
-  const chime = S.accounts.some((a) => /chime/i.test(a.institution + ' ' + a.name));
-  if (chime) return null;
-  const mine = S.me === 'Emma';
-  const steps = mine
-    ? ['First time only: open the Copilot Money invite in your email and create your login.', 'Tap the button below and sign in with that login.', 'Add an account, choose Chime, and sign in to it.']
-    : ['Emma opens this app on her phone.', 'She taps Link my Chime and signs in to Copilot Money with the login from her email invite.', 'She adds an account, chooses Chime, and signs in to it.'];
-  return h('section', {class: 'setup'}, h('h2', {}, mine ? 'Link your Chime, Emma' : 'Waiting for Emma\'s Chime'),
-    h('p', {class: 'notyet'}, 'Chime isn\'t linked yet.'),
-    h('ol', {class: 'how'}, steps.map((t) => h('li', {}, t))),
-    h('p', {}, 'Chime shows up here by itself after the next update.'),
-    mine ? h('a', {class: 'btn gold', href: COPILOT, target: '_blank', rel: 'noopener'}, 'Link my Chime') : null);
+  const mine = S.me === 'Emma', theirs = S.accounts.some((a) => a.owner === 'Emma');
+  if (!mine) return theirs ? null : h('section', {class: 'setup'}, h('h2', {}, 'Waiting for Emma\'s Chime'), h('p', {}, 'On her phone, she opens this app and adds her purchases from her own Copilot Money.'));
+  if (theirs && tab === 'home') return h('button', {class: 'btn line', type: 'button', on: {click: pickFile}}, 'Add my newer purchases');
+  return h('section', {class: 'setup'}, h('h2', {}, theirs ? 'Add your newer purchases' : 'Add your Chime, Emma'),
+    h('ol', {class: 'how'}, ['In your Copilot Money app, go to Settings, then Account.', 'Tap Export your transactions, then Save to Files.', 'Come back here, tap the button, and choose that file.'].map((t) => h('li', {}, t))),
+    h('button', {class: 'btn gold', type: 'button', on: {click: pickFile}}, 'Choose my Copilot file'));
 }
 function envelope(c, st) {
   const s = statusOf(c, st), left = c.amount - c.spent, pct = c.amount > 0 ? Math.max(0, Math.min(1, left / c.amount)) : 0;
@@ -187,7 +223,7 @@ function edit() {
     h('br'), h('button', {class: 'btn', type: 'button', on: {click: () => editSheet(null)}}, 'Add a category')))];
 }
 function us() {
-  const kind = {CREDIT: 'Credit card', DEPOSITORY: 'Checking or savings', LOAN: 'Loan', INVESTMENT: 'Investment'};
+  const kind = {CREDIT: 'Credit card', DEPOSITORY: 'Checking or savings', LOAN: 'Loan', INVESTMENT: 'Investment', IMPORTED: 'Added from a Copilot file'};
   return [simpleHead(h('div', {class: 'months'}, h('h1', {}, 'Accounts'), h('span', {class: 'soft'}))), h('main', {}, setupCard(),
     h('section', {}, h('div', {class: 'head'}, h('h2', {}, 'Linked now')), S.accounts.length ? h('div', {class: 'rows'}, S.accounts.map((a) => h('div', {class: 'row'}, h('span', {class: 'grow'}, h('span', {class: 't'}, /^[*\s]+$/.test(a.name) ? 'Checking' : a.name), h('span', {class: 'soft'}, [a.institution, kind[a.type] || 'Account'].filter(Boolean).join(', '))), a.owner ? h('span', {class: 'chip'}, a.owner) : null)))
       : h('p', {class: 'soft'}, 'Accounts show up here after the next update.')),
