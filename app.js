@@ -72,7 +72,7 @@ const standalone = () => navigator.standalone === true || matchMedia('(display-m
 const isPhone = /iPhone|iPad|Android/i.test(navigator.userAgent);
 function gate(mode) {
   const invite = (location.hash.match(/^#join=([A-Za-z0-9-]{16,24})$/) || [])[1] || '';
-  mode = mode || (invite ? (isPhone && !standalone() ? 'install' : 'join') : 'login');
+  mode = mode || (invite ? (isPhone && !standalone() ? 'install' : 'join') : store.get('ob-name') ? 'login' : 'join');
   const band = (p) => h('div', {class: 'band'}, h('div', {class: 'wrap'}, h('h1', {}, 'Our Budget'), h('p', {}, p)));
   if (mode === 'install') {
     app.replaceChildren(h('div', {class: 'gate'}, band('Add it to your Home Screen first.'), h('div', {class: 'install'},
@@ -133,22 +133,17 @@ const monthBar = () => h('div', {class: 'months'},
 const synced = () => S.synced_at ? 'Updated ' + new Date(S.synced_at).toLocaleString('en-US', {month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit'}) : 'Waiting for the first update';
 
 function setupCard() {
-  const on = new Set(S.checks), others = S.accounts.filter((a) => a.owner && a.owner !== 'Alex');
   const chime = S.accounts.some((a) => /chime/i.test(a.institution + ' ' + a.name));
-  const auto = {invite: others.length > 0, credit: others.some((a) => a.type === 'CREDIT'), debit: others.some((a) => a.type === 'DEPOSITORY' && !/chime/i.test(a.institution + a.name)), chime};
-  const mine = S.me === 'Emma', items = [
-    ['invite', mine ? 'Accept the Copilot Money invite' : 'Invite Emma to Copilot Money', mine ? 'Alex sends it to your email' : 'Send it from Copilot: Settings, Household'],
-    ['credit', mine ? 'Link your credit card' : 'Her credit card', mine ? 'Search for the bank, then sign in to it' : 'She links it in Copilot'],
-    ['debit', mine ? 'Link your debit card' : 'Her debit card', mine ? 'Link the checking account it uses' : 'She links the checking account it uses'],
-    ['chime', mine ? 'Link Chime' : 'Her Chime account', mine ? 'Search for Chime, then sign in to it' : 'She links it in Copilot']];
-  const left = items.filter(([id]) => !on.has(id) && !auto[id]).length;
-  if (!left && tab === 'home') return null;
-  return h('section', {class: 'setup'}, h('h2', {}, !left ? 'Emma\'s accounts are linked' : mine ? 'Add your accounts, Emma' : 'Emma\'s accounts to link'),
-    h('p', {}, mine ? 'You sign in to each bank inside Copilot Money. Never type a card number here; this app doesn\'t need one.' : 'Only your spending counts until she links these in Copilot Money.'),
-    h('ul', {class: 'steps'}, items.map(([id, t, s]) => { const done = on.has(id) || auto[id];
-      return h('li', {}, h('button', {type: 'button', class: done ? 'done' : '', 'aria-pressed': String(!!done), disabled: auto[id], on: {click: async () => { try { await api('check', {item: id, done: !done}); await load(true); } catch (e) { toast(e.message); } }}},
-        h('span', {class: 'box'}, svg(ICON.check)), h('span', {}, h('span', {class: 'st'}, t), h('small', {}, s)))); })),
-    left ? h('a', {class: 'btn gold', href: COPILOT, target: '_blank', rel: 'noopener'}, 'Open Copilot Money') : null);
+  if (chime) return null;
+  const mine = S.me === 'Emma';
+  const steps = mine
+    ? ['On Alex\'s phone, open Copilot Money. Your own Copilot login won\'t connect to this app.', 'Add an account, search for Chime, and sign in to Chime yourself.', 'Do the same for your credit card and debit card.']
+    : ['Open Copilot Money on your phone, signed in as you.', 'Add an account and search for Chime. Let Emma sign in to it herself.', 'Do the same for her credit card and debit card.'];
+  return h('section', {class: 'setup'}, h('h2', {}, mine ? 'Link your Chime, Emma' : 'Link Emma\'s Chime'),
+    h('p', {class: 'notyet'}, 'Chime isn\'t linked yet.'),
+    h('ol', {class: 'how'}, steps.map((t) => h('li', {}, t))),
+    h('p', {}, 'Chime shows up here by itself after the next update. Never type a card number or bank password into this app.'),
+    mine ? null : h('a', {class: 'btn gold', href: COPILOT, target: '_blank', rel: 'noopener'}, 'Open Copilot Money'));
 }
 function envelope(c, st) {
   const s = statusOf(c, st), left = c.amount - c.spent, pct = c.amount > 0 ? Math.max(0, Math.min(1, left / c.amount)) : 0;
