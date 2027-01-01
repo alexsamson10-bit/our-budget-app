@@ -137,13 +137,13 @@ function setupCard() {
   if (chime) return null;
   const mine = S.me === 'Emma';
   const steps = mine
-    ? ['On your phone, open the Copilot Money invite in your email and create your login from it. A Copilot account you made on your own won\'t connect to this app.', 'In Copilot, add an account, search for Chime, and sign in to it.', 'Do the same for your credit card and debit card.']
-    : ['Invite Emma in Copilot Money under Settings, then Household.', 'She opens the email invite on her phone and creates her login.', 'She adds Chime and her cards in Copilot on her phone.'];
-  return h('section', {class: 'setup'}, h('h2', {}, mine ? 'Link your Chime, Emma' : 'Link Emma\'s Chime'),
+    ? ['First time only: open the Copilot Money invite in your email and create your login.', 'Tap the button below and sign in with that login.', 'Add an account, choose Chime, and sign in to it.']
+    : ['Emma opens this app on her phone.', 'She taps Link my Chime and signs in to Copilot Money with the login from her email invite.', 'She adds an account, chooses Chime, and signs in to it.'];
+  return h('section', {class: 'setup'}, h('h2', {}, mine ? 'Link your Chime, Emma' : 'Waiting for Emma\'s Chime'),
     h('p', {class: 'notyet'}, 'Chime isn\'t linked yet.'),
     h('ol', {class: 'how'}, steps.map((t) => h('li', {}, t))),
-    h('p', {}, 'Chime shows up here by itself after the next update. Never type a card number or bank password into this app.'),
-    mine ? null : h('a', {class: 'btn gold', href: COPILOT, target: '_blank', rel: 'noopener'}, 'Open Copilot Money'));
+    h('p', {}, 'Chime shows up here by itself after the next update.'),
+    mine ? h('a', {class: 'btn gold', href: COPILOT, target: '_blank', rel: 'noopener'}, 'Link my Chime') : null);
 }
 function envelope(c, st) {
   const s = statusOf(c, st), left = c.amount - c.spent, pct = c.amount > 0 ? Math.max(0, Math.min(1, left / c.amount)) : 0;
