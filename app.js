@@ -137,8 +137,8 @@ function setupCard() {
   if (chime) return null;
   const mine = S.me === 'Emma';
   const steps = mine
-    ? ['On Alex\'s phone, open Copilot Money. Your own Copilot login won\'t connect to this app.', 'Add an account, search for Chime, and sign in to Chime yourself.', 'Do the same for your credit card and debit card.']
-    : ['Open Copilot Money on your phone, signed in as you.', 'Add an account and search for Chime. Let Emma sign in to it herself.', 'Do the same for her credit card and debit card.'];
+    ? ['On your phone, open the Copilot Money invite in your email and create your login from it. A Copilot account you made on your own won\'t connect to this app.', 'In Copilot, add an account, search for Chime, and sign in to it.', 'Do the same for your credit card and debit card.']
+    : ['Invite Emma in Copilot Money under Settings, then Household.', 'She opens the email invite on her phone and creates her login.', 'She adds Chime and her cards in Copilot on her phone.'];
   return h('section', {class: 'setup'}, h('h2', {}, mine ? 'Link your Chime, Emma' : 'Link Emma\'s Chime'),
     h('p', {class: 'notyet'}, 'Chime isn\'t linked yet.'),
     h('ol', {class: 'how'}, steps.map((t) => h('li', {}, t))),
